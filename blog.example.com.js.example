@@ -1,0 +1,42 @@
+// Template — copy to <host>.js and adapt. The `.example` suffix keeps this file from loading.
+//
+// This shows the extractPage shape for a WordPress site whose REST API is locked (the harder
+// case). For an open-wp-json site you rarely need a handler at all — hey-koko's generic
+// WordPress path already extracts it.
+module.exports = (sdk) => ({
+  "blog.example.com": {
+    name: "example",
+    browserUA: true,          // site 403s the honest bot UA
+    needsTrafilatura: true,   // the bare-URL fallback below runs trafilatura
+
+    async extractPage(html, url, ctx) {
+      html = html || "";
+      const cap = ctx && ctx.images === false ? 0 : sdk.NEWS_IMAGE_CAP;
+      const hero = sdk.metaContent(html, "og:image");
+      const heroHtml = /^https?:\/\//i.test(hero) ? `<figure><img src="${hero.replace(/"/g, "%22")}"/></figure>` : "";
+
+      // Body: prefer the RSS content:encoded fragment (keeps wp-caption/lazy images that
+      // trafilatura drops from a full page); bare URL with no fragment → full-page trafilatura.
+      const frag = ctx && ctx.contentHtml ? sdk.stripCdata(String(ctx.contentHtml)) : "";
+      let body, images, tMeta = {};
+      if (frag && frag.length > 200) {
+        const r = await sdk.extractArticleWithImages(heroHtml + frag, url, cap, ctx && ctx.signal);
+        body = r.text; images = r.images;
+      } else if (html) {
+        const r = await sdk.extractArticle(html, url, cap, ctx && ctx.signal, hero);
+        body = r.text; images = r.images; tMeta = r.meta || {};
+      } else return null;
+      if (!body || !body.trim()) return null;
+
+      const dek = (sdk.metaContent(html, "og:description") || tMeta.description || "").replace(/\s+/g, " ").trim();
+      const dt = sdk.toDateTime(sdk.metaContent(html, "article:published_time") || tMeta.date || "");
+      return {
+        text: (dek && !body.trimStart().startsWith(dek.slice(0, 40)) ? `*${dek}*\n\n` : "") + body.trim(),
+        images,
+        meta: { author: (sdk.metaContent(html, "author") || tMeta.author || "").trim(), tags: [], categories: [] },
+        title: (sdk.metaContent(html, "og:title") || tMeta.title || "").trim(),
+        publishedAt: dt.date, publishedTime: dt.time,
+      };
+    },
+  },
+});
