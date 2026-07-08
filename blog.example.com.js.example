@@ -1,4 +1,5 @@
-// Template — copy to <host>.js and adapt. The `.example` suffix keeps this file from loading.
+// Template — copy to handlers/<host>.js and adapt. The `.example` suffix (and living at the
+// repo root, outside the mounted handlers/ directory) keeps this file from loading.
 //
 // This shows the extractPage shape for a WordPress site whose REST API is locked (the harder
 // case). For an open-wp-json site you rarely need a handler at all — hey-koko's generic

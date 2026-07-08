@@ -1,12 +1,13 @@
 # hey-koko-url-handlers
 
 Per-site article-extraction adapters for [hey-koko](https://github.com/zhengxwen/hey-koko)'s
-news-feeds feature. One `*.js` file per site; loaded by the hey-koko server at startup from
-`~/.hey-koko/url-handlers/` — keep this repo checked out there (directly or via symlink):
+news-feeds feature. One `*.js` file per site, all under **`handlers/`** (repo root keeps only
+docs); the hey-koko server loads every `*.js` in `~/.hey-koko/url-handlers/` at startup, so
+symlink that path to this repo's `handlers/` directory:
 
 ```bash
 git clone https://github.com/zhengxwen/hey-koko-url-handlers ~/Documents/Codes/Repository/hey-koko-url-handlers
-ln -s ~/Documents/Codes/Repository/hey-koko-url-handlers ~/.hey-koko/url-handlers
+ln -s ~/Documents/Codes/Repository/hey-koko-url-handlers/handlers ~/.hey-koko/url-handlers
 ```
 
 Restart the hey-koko server to (re)load handlers. The startup log confirms what got loaded:
@@ -26,7 +27,7 @@ needs no SDK. One file may define multiple hosts. `www.` is stripped from host k
 registrable domain (`example.com`) also matches its subdomains as a fallback.
 
 ```js
-// blog.example.com.js
+// handlers/blog.example.com.js
 module.exports = (sdk) => ({
   "blog.example.com": {
     name: "example",          // optional — defaults to this file's basename; shown in the ✅ tooltip
@@ -41,6 +42,11 @@ module.exports = (sdk) => ({
     // full-HTML sites — receives the fetched page HTML (may be null if the fetch failed)
     // plus ctx.contentHtml = the RSS <content:encoded> body when the feed carried one.
     async extractPage(html, url, ctx) { /* ... */ },
+
+    // OPTIONAL archive enumerator — declare when the site's generic backfill channels
+    // are absent or truncated (no wp-json, no sitemap, RSS clamped to N items).
+    // See "Deep backfill" below.
+    async listPage(page, ctx) { /* ... */ },
   },
 });
 ```
@@ -62,7 +68,40 @@ wp-json/trafilatura paths:
 }
 ```
 
-## SDK (v1)
+## Deep backfill: `listPage`
+
+Backfill normally rides one of hey-koko's generic channels (wp-json → paged feed → sitemap).
+When a site offers none of them — e.g. Cision MediaRoom newsrooms, whose RSS is clamped to 10
+items and ignores paging params — a handler can walk the archive itself:
+
+```js
+// 1-based page index. Return items:[] once past the end.
+async listPage(page, ctx) {
+  const r = await sdk.politeFetch(`https://news.example.com/archive?offset=${(page - 1) * 100}`,
+    { timeoutMs: 25000, signal: ctx && ctx.signal });
+  if (!r.ok) return { items: [] };
+  // parse the listing …
+  return {
+    items,           // [{ url, title?, publishedAt?, publishedTime?, excerpt?, contentHtml? }]
+    total,           // optional, approximate is fine — sizes the progress bar / confirm dialog (约 N)
+    hasMore,         // optional — false ends the walk without fetching the trailing empty page
+  };
+}
+```
+
+Declaring `listPage` makes the feed's backfill channel `handler`; each yielded item then goes
+through the exact same extraction path as an RSS item (your `extractPage`/`extractPost` does the
+work). The engine handles resume (page cursor persists across interrupts), the seen-set (already
+imported URLs are skipped, so re-runs are cheap), and a repeat-page clamp guard (a site that
+ignores the offset past its end terminates cleanly). A handler installed **after** a feed was
+already subscribed upgrades that feed's stored channel automatically on its next backfill.
+Polling is unaffected — new articles still come from the RSS feed; `listPage` is backfill-only.
+A `listPage`-only entry (no extract hook) is allowed; its items extract via trafilatura.
+
+See `handlers/news.abbvie.com.js` for a complete real example (2300+ article archive, 100 per page,
+date parsed from the URL slug, total derived from the pagination's largest offset).
+
+## SDK
 
 The only stable contract surface. Adding fields is free; signature changes get coordinated with
 this repo.
