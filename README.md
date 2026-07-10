@@ -98,7 +98,7 @@ already subscribed upgrades that feed's stored channel automatically on its next
 Polling is unaffected — new articles still come from the RSS feed; `listPage` is backfill-only.
 A `listPage`-only entry (no extract hook) is allowed; its items extract via trafilatura.
 
-See `handlers/news.abbvie.com.js` for a complete real example (2300+ article archive, 100 per page,
+See `handlers/abbvie.news.js` for a complete real example (2300+ article archive, 100 per page,
 date parsed from the URL slug, total derived from the pagination's largest offset).
 
 ## SDK
